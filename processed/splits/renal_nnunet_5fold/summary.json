@@ -1,0 +1,40 @@
+{
+  "num_folds": 5,
+  "folds": [
+    {
+      "fold": 0,
+      "train": 43,
+      "val": 11,
+      "test": 11,
+      "path": "processed\\splits\\renal_nnunet_5fold\\fold_0.json"
+    },
+    {
+      "fold": 1,
+      "train": 43,
+      "val": 11,
+      "test": 11,
+      "path": "processed\\splits\\renal_nnunet_5fold\\fold_1.json"
+    },
+    {
+      "fold": 2,
+      "train": 43,
+      "val": 11,
+      "test": 11,
+      "path": "processed\\splits\\renal_nnunet_5fold\\fold_2.json"
+    },
+    {
+      "fold": 3,
+      "train": 43,
+      "val": 11,
+      "test": 11,
+      "path": "processed\\splits\\renal_nnunet_5fold\\fold_3.json"
+    },
+    {
+      "fold": 4,
+      "train": 44,
+      "val": 10,
+      "test": 10,
+      "path": "processed\\splits\\renal_nnunet_5fold\\fold_4.json"
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+numpy>=1.26
+nibabel>=5.2
+torch>=2.2
+tqdm>=4.66
+timm>=1.0
