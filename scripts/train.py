@@ -50,6 +50,35 @@ def apply_fold_config(config: dict, fold: int | None) -> dict:
     return config
 
 
+def compute_foreground_decile_edges(config: dict) -> list[float] | None:
+    """Compute fold-specific foreground-fraction deciles from training masks."""
+    if float(config.get("lambda_scl", 0.0)) <= 0.0:
+        return None
+    if str(config.get("scl_positive_mode", "binary")).lower() != "foreground_decile":
+        return None
+
+    case_ids = load_case_ids(Path(config["split_json"]), "train")
+    fractions: list[float] = []
+    for case_id in case_ids:
+        if config.get("dataset_format", "processed") == "nnunet_npz":
+            data = np.load(Path(config["nnunet_data_root"]) / f"{case_id}.npz")["data"]
+            if data.shape[0] < 2:
+                raise ValueError(f"Missing label channel for training case: {case_id}")
+            raw_label = data[1]
+        else:
+            raw_label = np.load(Path(config["processed_root"]) / "labels" / f"{case_id}.npz")["label"]
+        valid = raw_label >= 0
+        denominator = int(valid.sum())
+        if denominator == 0:
+            continue
+        fractions.append(float(((raw_label > 0) & valid).sum() / denominator))
+
+    if len(fractions) < 2:
+        raise ValueError("At least two labelled training cases are required for foreground decile bins.")
+    edges = np.quantile(np.asarray(fractions, dtype=np.float64), np.arange(0.1, 1.0, 0.1))
+    return np.unique(edges).astype(np.float32).tolist()
+
+
 def build_loader(config: dict, split: str, labeled: bool, shuffle: bool) -> DataLoader:
     augment = split in {"train", "unlabeled"}
     if split == "train" or split == "unlabeled":
@@ -102,6 +131,11 @@ def build_loader(config: dict, split: str, labeled: bool, shuffle: bool) -> Data
         gaussian_blur_prob=config.get("gaussian_blur_prob", 0.2),
         gaussian_blur_sigma_range=tuple(config.get("gaussian_blur_sigma_range", [0.5, 1.0])),
         rotate90_prob=config.get("rotate90_prob", 0.2),
+        rotation_prob=config.get("rotation_prob", 0.0),
+        rotation_degrees=config.get("rotation_degrees", 15.0),
+        elastic_prob=config.get("elastic_prob", 0.0),
+        elastic_alpha=config.get("elastic_alpha", 8.0),
+        elastic_sigma=config.get("elastic_sigma", 4.0),
         spatial_scale_prob=config.get("spatial_scale_prob", 0.0),
         spatial_scale_range=tuple(config.get("spatial_scale_range", [0.85, 1.25])),
         lowres_prob=config.get("lowres_prob", 0.0),
@@ -306,11 +340,27 @@ def evaluate_full_volume(model: torch.nn.Module, config: dict, device: torch.dev
     }
 
 
+def validate_required_mobile_sam(model: torch.nn.Module, config: dict) -> None:
+    if not bool(config.get("require_mobile_sam_checkpoint", False)):
+        return
+    checkpoint = Path(config.get("mobile_sam_checkpoint", ""))
+    if not checkpoint.is_file():
+        raise FileNotFoundError(f"Required MobileSAM checkpoint not found: {checkpoint}")
+    slice_encoder = getattr(model, "slice_encoder", None)
+    if slice_encoder is None or getattr(slice_encoder, "sam", None) is None:
+        raise RuntimeError(
+            "The required MobileSAM checkpoint could not be loaded; refusing to use the fallback encoder."
+        )
+
+
 def main() -> None:
     args = parse_args()
     config = load_json(args.config, resolve_base=ROOT)
     config = apply_fold_config(config, args.fold)
     set_seed(config["seed"])
+    decile_edges = compute_foreground_decile_edges(config)
+    if decile_edges is not None:
+        config["scl_foreground_bin_edges"] = decile_edges
 
     run_dir = Path(config["run_dir"])
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -336,6 +386,7 @@ def main() -> None:
         print("Using device: cpu")
 
     base_model = build_model_from_config(config).to(device)
+    validate_required_mobile_sam(base_model, config)
     if len(valid_gpu_ids) > 1:
         model: torch.nn.Module = torch.nn.DataParallel(
             base_model,
@@ -372,8 +423,23 @@ def main() -> None:
 
                 seg = supervised_segmentation_loss(outputs, label, config, valid_mask=valid_mask)
                 cons = inter_slice_consistency_loss(outputs["logits"], valid_mask=valid_mask)
-                scl = projection_scl_loss(outputs["proj_features"], label, valid_mask=valid_mask)
+                scl_edges = config.get("scl_foreground_bin_edges")
+                scl_edge_tensor = torch.tensor(scl_edges, device=device) if scl_edges is not None else None
+                scl = projection_scl_loss(
+                    outputs["proj_features"],
+                    label,
+                    temperature=float(config.get("scl_temperature", 0.1)),
+                    valid_mask=valid_mask,
+                    foreground_bin_edges=scl_edge_tensor,
+                )
                 loss = seg + config["lambda_consistency"] * cons + config["lambda_scl"] * scl
+
+                lambda_perturbation = float(config.get("lambda_perturbation", 0.0))
+                if lambda_perturbation > 0.0:
+                    noise_std = float(config.get("perturbation_noise_std", 0.1))
+                    noisy_outputs = model(image + noise_std * torch.randn_like(image))
+                    perturbation = unlabeled_consistency_loss(outputs["logits"], noisy_outputs["logits"])
+                    loss = loss + lambda_perturbation * perturbation
 
                 if use_unlabeled and unlabeled_iter is not None:
                     try:

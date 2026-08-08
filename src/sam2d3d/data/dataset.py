@@ -8,6 +8,11 @@ import torch
 import torch.nn.functional as F
 from torch.utils.data import Dataset
 
+try:
+    from scipy.ndimage import gaussian_filter, map_coordinates, rotate
+except ImportError:  # pragma: no cover - exercised only when augmentation is enabled
+    gaussian_filter = map_coordinates = rotate = None
+
 
 def _pad_to_shape_3d(array: np.ndarray, target_shape: Tuple[int, int, int]) -> np.ndarray:
     h, w, d = array.shape
@@ -167,6 +172,43 @@ def _maybe_rotate90_many(arrays: List[Optional[np.ndarray]], p: float) -> List[O
     return [np.rot90(array, k=k, axes=(0, 1)).copy() if array is not None else None for array in arrays]
 
 
+def _require_scipy_augmentation() -> None:
+    if rotate is None or gaussian_filter is None or map_coordinates is None:
+        raise ImportError("scipy is required for arbitrary rotation and elastic deformation augmentations")
+
+
+def _maybe_rotate_degrees_many(arrays: List[Optional[np.ndarray]], p: float, max_degrees: float) -> List[Optional[np.ndarray]]:
+    if p <= 0.0 or random.random() >= p:
+        return arrays
+    _require_scipy_augmentation()
+    outputs = arrays
+    for angle, axes in zip([random.uniform(-max_degrees, max_degrees) for _ in range(3)], ((0, 1), (0, 2), (1, 2))):
+        outputs = [
+            rotate(array, angle=angle, axes=axes, reshape=False, order=3 if idx == 0 else 0, mode="constant", cval=0.0).astype(np.float32)
+            if array is not None else None
+            for idx, array in enumerate(outputs)
+        ]
+    return outputs
+
+
+def _maybe_elastic_deform_many(arrays: List[Optional[np.ndarray]], p: float, alpha: float, sigma: float) -> List[Optional[np.ndarray]]:
+    if p <= 0.0 or random.random() >= p:
+        return arrays
+    _require_scipy_augmentation()
+    reference = next((array for array in arrays if array is not None), None)
+    if reference is None:
+        return arrays
+    rng = np.random.default_rng(np.random.randint(0, 2**31 - 1))
+    displacement = [gaussian_filter(rng.uniform(-1.0, 1.0, reference.shape), sigma=sigma, mode="reflect") * alpha for _ in range(3)]
+    grid = np.meshgrid(*[np.arange(size, dtype=np.float32) for size in reference.shape], indexing="ij")
+    coordinates = [grid[axis] + displacement[axis] for axis in range(3)]
+    return [
+        map_coordinates(array, coordinates, order=3 if idx == 0 else 0, mode="constant", cval=0.0).astype(np.float32)
+        if array is not None else None
+        for idx, array in enumerate(arrays)
+    ]
+
+
 def _resize_hwd(array: np.ndarray, target_shape: Tuple[int, int, int], mode: str) -> np.ndarray:
     tensor = torch.from_numpy(array).permute(2, 0, 1).unsqueeze(0).unsqueeze(0).float()
     kwargs = {"size": target_shape[::-1], "mode": mode}
@@ -288,6 +330,11 @@ class RenalVolumeDataset(Dataset):
         gaussian_blur_prob: float = 0.2,
         gaussian_blur_sigma_range: Tuple[float, float] = (0.5, 1.0),
         rotate90_prob: float = 0.2,
+        rotation_prob: float = 0.0,
+        rotation_degrees: float = 15.0,
+        elastic_prob: float = 0.0,
+        elastic_alpha: float = 8.0,
+        elastic_sigma: float = 4.0,
         spatial_scale_prob: float = 0.0,
         spatial_scale_range: Tuple[float, float] = (0.85, 1.25),
         lowres_prob: float = 0.0,
@@ -316,6 +363,11 @@ class RenalVolumeDataset(Dataset):
         self.gaussian_blur_prob = gaussian_blur_prob
         self.gaussian_blur_sigma_range = gaussian_blur_sigma_range
         self.rotate90_prob = rotate90_prob
+        self.rotation_prob = rotation_prob
+        self.rotation_degrees = rotation_degrees
+        self.elastic_prob = elastic_prob
+        self.elastic_alpha = elastic_alpha
+        self.elastic_sigma = elastic_sigma
         self.spatial_scale_prob = spatial_scale_prob
         self.spatial_scale_range = spatial_scale_range
         self.lowres_prob = lowres_prob
@@ -360,6 +412,8 @@ class RenalVolumeDataset(Dataset):
         if self.augment:
             image, label = _maybe_flip(image, label, axes=(0, 1, 2), p=self.flip_prob)
             image, label = _maybe_rotate90(image, label, p=self.rotate90_prob)
+            image, label = _maybe_rotate_degrees_many([image, label], p=self.rotation_prob, max_degrees=self.rotation_degrees)
+            image, label = _maybe_elastic_deform_many([image, label], p=self.elastic_prob, alpha=self.elastic_alpha, sigma=self.elastic_sigma)
             image, label = _maybe_scale_many([image, label], p=self.spatial_scale_prob, scale_range=self.spatial_scale_range)
             image = _maybe_simulate_low_resolution(image, p=self.lowres_prob, zoom_range=self.lowres_zoom_range)
             image = _maybe_gaussian_blur(image, p=self.gaussian_blur_prob, sigma_range=self.gaussian_blur_sigma_range)
@@ -413,6 +467,11 @@ class NnUNetNPZDataset(Dataset):
         gaussian_blur_prob: float = 0.2,
         gaussian_blur_sigma_range: Tuple[float, float] = (0.5, 1.0),
         rotate90_prob: float = 0.0,
+        rotation_prob: float = 0.0,
+        rotation_degrees: float = 15.0,
+        elastic_prob: float = 0.0,
+        elastic_alpha: float = 8.0,
+        elastic_sigma: float = 4.0,
         spatial_scale_prob: float = 0.0,
         spatial_scale_range: Tuple[float, float] = (0.85, 1.25),
         lowres_prob: float = 0.0,
@@ -441,6 +500,11 @@ class NnUNetNPZDataset(Dataset):
         self.gaussian_blur_prob = gaussian_blur_prob
         self.gaussian_blur_sigma_range = gaussian_blur_sigma_range
         self.rotate90_prob = rotate90_prob
+        self.rotation_prob = rotation_prob
+        self.rotation_degrees = rotation_degrees
+        self.elastic_prob = elastic_prob
+        self.elastic_alpha = elastic_alpha
+        self.elastic_sigma = elastic_sigma
         self.spatial_scale_prob = spatial_scale_prob
         self.spatial_scale_range = spatial_scale_range
         self.lowres_prob = lowres_prob
@@ -497,6 +561,8 @@ class NnUNetNPZDataset(Dataset):
         if self.augment:
             image, label, valid_mask = _maybe_flip_many([image, label, valid_mask], axes=(0, 1, 2), p=self.flip_prob)
             image, label, valid_mask = _maybe_rotate90_many([image, label, valid_mask], p=self.rotate90_prob)
+            image, label, valid_mask = _maybe_rotate_degrees_many([image, label, valid_mask], p=self.rotation_prob, max_degrees=self.rotation_degrees)
+            image, label, valid_mask = _maybe_elastic_deform_many([image, label, valid_mask], p=self.elastic_prob, alpha=self.elastic_alpha, sigma=self.elastic_sigma)
             image, label, valid_mask = _maybe_scale_many(
                 [image, label, valid_mask],
                 p=self.spatial_scale_prob,

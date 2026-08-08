@@ -121,15 +121,24 @@ def projection_scl_loss(
     targets: torch.Tensor,
     temperature: float = 0.1,
     valid_mask: torch.Tensor | None = None,
+    foreground_bin_edges: torch.Tensor | None = None,
 ) -> torch.Tensor:
     pooled_feat = features.flatten(2).mean(dim=-1)
     pooled_feat = F.normalize(pooled_feat, dim=1)
 
     if valid_mask is not None:
-        pooled_target = ((targets * valid_mask).flatten(2).sum(dim=-1) / (valid_mask.flatten(2).sum(dim=-1) + 1e-6) > 0.01).float()
+        foreground_fraction = (targets * valid_mask).flatten(2).sum(dim=-1) / (
+            valid_mask.flatten(2).sum(dim=-1) + 1e-6
+        )
     else:
-        pooled_target = (targets.flatten(2).mean(dim=-1) > 0.01).float()
-    labels = pooled_target.squeeze(1)
+        foreground_fraction = targets.flatten(2).mean(dim=-1)
+
+    if foreground_bin_edges is not None:
+        edges = foreground_bin_edges.to(device=features.device, dtype=foreground_fraction.dtype)
+        labels = torch.bucketize(foreground_fraction.squeeze(1), edges)
+    else:
+        # Backward-compatible binary grouping used by the original configs.
+        labels = (foreground_fraction > 0.01).float().squeeze(1)
     if labels.numel() < 2:
         return pooled_feat.new_tensor(0.0)
 

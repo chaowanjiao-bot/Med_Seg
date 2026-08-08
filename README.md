@@ -26,8 +26,31 @@ The default nnU-Net config follows the common nnU-Net training protocol:
 - Deep supervision uses normalized nnU-Net-style weights.
 - Augmentation includes mirroring, 90-degree rotation, spatial scaling, low-resolution simulation, Gaussian blur, brightness multiplication, contrast, gamma/inverted gamma, intensity shift/scale, and Gaussian noise.
 
-## Prepare Splits
+## Paper-Reproduction Configuration
 
+`configs/paper_sam2d3d_pfn.json` implements the training protocol reported in the manuscript:
+
+- v1 SAM2D-3D prior-fusion network;
+- frozen MobileSAM TinyViT image encoder with 1024 x 1024 slice input;
+- 32 x 128 x 128 training and inference patches in D x H x W order;
+- batch size 2, AdamW, 300 epochs, and cosine learning-rate scheduling;
+- Dice + BCE segmentation loss;
+- cross-slice consistency (weight 0.5);
+- supervised contrastive learning with fold-specific foreground-proportion decile bins (weight 0.1, temperature 0.07);
+- labelled perturbation consistency with Gaussian noise standard deviation 0.1 (weight 0.3);
+- random rotations up to 15 degrees per axis and elastic deformation.
+
+Download the official MobileSAM checkpoint and place it at `mobilesam_models/mobile_sam.pt`. The private MRI data are not distributed. Prepare the data in the nnU-Net-style format documented above, then run:
+
+```bash
+python scripts/train.py --config configs/paper_sam2d3d_pfn.json --fold 0
+```
+
+Repeat with `--fold 1` through `--fold 4` for five-fold cross-validation. The fully resolved configuration, including the fold-specific contrastive decile edges, is saved as `resolved_config.json` in each run directory.
+
+> The 1024 x 1024 MobileSAM branch can be memory intensive. The paper configuration intentionally preserves the reported input size; reducing it changes the experimental protocol.
+
+## Prepare Splits
 ```bash
 python scripts/convert_splits_final.py --splits splits_final.pkl --output-dir processed/splits/renal_nnunet_5fold
 ```

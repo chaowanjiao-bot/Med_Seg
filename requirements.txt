@@ -3,3 +3,4 @@ nibabel>=5.2
 torch>=2.2
 tqdm>=4.66
 timm>=1.0
+scipy>=1.11
