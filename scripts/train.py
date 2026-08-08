@@ -1,4 +1,4 @@
-import argparse
+﻿import argparse
 import json
 import sys
 from pathlib import Path
@@ -211,13 +211,19 @@ def supervised_segmentation_loss(
     }
     aux_logits = outputs.get("aux_logits", [])
     if config.get("nnunet_deep_supervision", config.get("nnunet_mode", False)) and aux_logits:
-        weights = np.array([1.0 / (2 ** i) for i in range(len(aux_logits) + 1)], dtype=np.float32)
-        weights[-1] = 0.0
-        weights = weights / weights.sum()
+        configured = config.get("deep_supervision_weights")
+        if configured is not None:
+            weights = np.asarray([1.0, *configured], dtype=np.float32)
+            if len(weights) != len(aux_logits) + 1:
+                raise ValueError("deep_supervision_weights must contain one value per auxiliary head")
+            weights = weights / weights.sum()
+        else:
+            weights = np.array([1.0 / (2 ** i) for i in range(len(aux_logits) + 1)], dtype=np.float32)
+            weights[-1] = 0.0
+            weights = weights / weights.sum()
         loss = float(weights[0]) * segmentation_loss(outputs["logits"], label, valid_mask=valid_mask, **loss_kwargs)
         for aux_logit, weight in zip(aux_logits, weights[1:]):
-            if float(weight) > 0:
-                loss = loss + float(weight) * segmentation_loss(aux_logit, label, valid_mask=valid_mask, **loss_kwargs)
+            loss = loss + float(weight) * segmentation_loss(aux_logit, label, valid_mask=valid_mask, **loss_kwargs)
         return loss
 
     loss = segmentation_loss(outputs["logits"], label, valid_mask=valid_mask, **loss_kwargs)
@@ -499,3 +505,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+

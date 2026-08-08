@@ -1,0 +1,12 @@
+{
+    "train":  [
+
+              ],
+    "val":  [
+
+            ],
+    "test":  [
+
+             ],
+    "note":  "Populate test with the 14 independent held-out MRI case IDs; do not copy validation IDs."
+}

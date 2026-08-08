@@ -110,7 +110,7 @@
     "amp":  true,
     "feature_dim":  32,
     "dropout_p":  0.1,
-    "norm_type":  "instance",
+    "norm_type":  "batch",
     "norm_groups":  8,
     "num_classes":  1,
     "use_mobile_sam":  true,
@@ -131,5 +131,21 @@
     "elastic_prob":  0.2,
     "elastic_alpha":  8,
     "elastic_sigma":  4,
-    "require_mobile_sam_checkpoint":  true
+    "require_mobile_sam_checkpoint":  true,
+    "transformer_embed_dim":  256,
+    "transformer_heads":  8,
+    "transformer_layers":  4,
+    "transformer_token_grid_dhw":  [
+                                       4,
+                                       8,
+                                       8
+                                   ],
+    "use_prior":  true,
+    "use_pfm":  true,
+    "fusion_strategy":  "gated",
+    "use_transformer":  true,
+    "use_decoder_attention":  true,
+    "use_msc":  true,
+    "inference_overlap":  0.5,
+    "inference_threshold":  0.5
 }

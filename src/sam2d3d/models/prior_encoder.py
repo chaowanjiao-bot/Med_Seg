@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 from typing import Optional
 
@@ -138,9 +138,14 @@ class MobileSAMAdapter(nn.Module):
         return self
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
+        # Independently min-max normalise every slice as specified in the manuscript.
+        flat = x.flatten(1)
+        minimum = flat.min(dim=1).values[:, None, None, None]
+        maximum = flat.max(dim=1).values[:, None, None, None]
+        x = (x - minimum) / (maximum - minimum).clamp_min(1e-6)
+
         if getattr(self, "sam", None) is None:
             return self.fallback(x)
-
         if x.shape[-2:] != (self.input_size, self.input_size):
             resized = F.interpolate(x, size=(self.input_size, self.input_size), mode="bilinear", align_corners=False)
         else:
@@ -154,3 +159,4 @@ class MobileSAMAdapter(nn.Module):
                 features, _ = self.sam(image_3c)
         projected = self.project(features)
         return projected
+

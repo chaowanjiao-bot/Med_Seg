@@ -1,4 +1,4 @@
-import argparse
+﻿import argparse
 import csv
 import json
 import sys
@@ -15,6 +15,7 @@ if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
 import numpy as np
+from scipy import ndimage
 
 from sam2d3d.utils.config import load_json
 
@@ -122,6 +123,43 @@ def largest_connected_component(mask: np.ndarray) -> np.ndarray:
     return output.reshape(mask.shape)
 
 
+def surface_distances_mm(pred: np.ndarray, label: np.ndarray, spacing_hwd) -> tuple[float, float]:
+    """Symmetric HD95 and ASD in physical space."""
+    pred, label = pred.astype(bool), label.astype(bool)
+    if not pred.any() and not label.any():
+        return 0.0, 0.0
+    if not pred.any() or not label.any():
+        return float("inf"), float("inf")
+    structure = ndimage.generate_binary_structure(3, 1)
+    pred_surface = np.logical_xor(pred, ndimage.binary_erosion(pred, structure=structure, border_value=0))
+    label_surface = np.logical_xor(label, ndimage.binary_erosion(label, structure=structure, border_value=0))
+    dt_pred = ndimage.distance_transform_edt(~pred_surface, sampling=spacing_hwd)
+    dt_label = ndimage.distance_transform_edt(~label_surface, sampling=spacing_hwd)
+    distances = np.concatenate([dt_label[pred_surface], dt_pred[label_surface]])
+    return float(np.percentile(distances, 95)), float(np.mean(distances))
+
+
+def load_spacing_hwd(config: dict, case_id: str) -> tuple[float, float, float]:
+    configured = config.get("target_spacing_hwd")
+    if configured is not None:
+        return tuple(float(v) for v in configured)
+    metadata_path = Path(config["processed_root"]) / "metadata" / "dataset.json"
+    if metadata_path.exists():
+        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+        xyz = metadata.get("target_spacing")
+        if xyz is not None:
+            return float(xyz[0]), float(xyz[1]), float(xyz[2])
+    properties_path = Path(config.get("nnunet_data_root", ".")) / f"{case_id}.pkl"
+    if properties_path.exists():
+        import pickle
+        with open(properties_path, "rb") as f:
+            properties = pickle.load(f)
+        spacing = properties.get("spacing") or properties.get("target_spacing")
+        if spacing is not None:
+            # Arrays are transposed from nnU-Net (C,D,H,W) to (H,W,D).
+            return float(spacing[1]), float(spacing[2]), float(spacing[0])
+    raise ValueError(f"Physical spacing unavailable for {case_id}; set target_spacing_hwd in the config")
+
 def compute_binary_metrics(pred: np.ndarray, label: np.ndarray) -> Dict[str, float]:
     pred = pred.astype(bool)
     label = label.astype(bool)
@@ -194,7 +232,9 @@ def main() -> None:
             pred = pred * valid_mask
             label = label * valid_mask
 
-        row = {"case_id": case_id, **compute_binary_metrics(pred, label)}
+        spacing_hwd = load_spacing_hwd(config, case_id)
+        hd95, asd = surface_distances_mm(pred, label, spacing_hwd)
+        row = {"case_id": case_id, **compute_binary_metrics(pred, label), "hd95_mm": hd95, "asd_mm": asd}
         metrics_rows.append(row)
 
     metric_names = [key for key in metrics_rows[0].keys() if key != "case_id"]
@@ -232,9 +272,11 @@ def main() -> None:
         json.dump(summary, f, indent=2, ensure_ascii=False)
 
     print(f"Evaluated {len(metrics_rows)} cases from {pred_dir}")
-    for metric in ("dice", "iou", "precision", "recall", "specificity", "volume_error"):
+    for metric in ("dice", "iou", "hd95_mm", "asd_mm", "precision", "recall", "specificity", "volume_error"):
         print(f"{metric}: mean={mean_metrics[metric]:.4f} std={std_metrics[metric]:.4f}")
 
 
 if __name__ == "__main__":
     main()
+
+

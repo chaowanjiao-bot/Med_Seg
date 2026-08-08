@@ -87,3 +87,8 @@ python scripts/evaluate_predictions.py --config configs/renal_sam2d3d_nnunet.jso
 ```bash
 python scripts/summarize_cv_metrics.py --config configs/renal_sam2d3d_nnunet.json --num-folds 5 --split test
 ```
+
+## Exact manuscript alignment
+
+See [MANUSCRIPT_ALIGNMENT.md](MANUSCRIPT_ALIGNMENT.md). The aligned architecture requires retraining; legacy checkpoints are not compatible.
+

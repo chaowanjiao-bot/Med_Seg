@@ -1,0 +1,151 @@
+{
+    "seed":  42,
+    "dataset_format":  "nnunet_npz",
+    "nnunet_mode":  true,
+    "data_root":  ".",
+    "processed_root":  "processed",
+    "nnunet_data_root":  "preprocessed data",
+    "split_json":  "processed/splits/renal_nnunet_5fold/fold_0.json",
+    "cv_split_dir":  "processed/splits/renal_nnunet_5fold",
+    "patch_size":  [
+                       32,
+                       128,
+                       128
+                   ],
+    "train_patch_size":  [
+                             32,
+                             128,
+                             128
+                         ],
+    "val_patch_size":  [
+                           32,
+                           128,
+                           128
+                       ],
+    "test_patch_size":  [
+                            32,
+                            128,
+                            128
+                        ],
+    "batch_size":  2,
+    "num_workers":  2,
+    "epochs":  300,
+    "num_iterations_per_epoch":  250,
+    "num_val_iterations_per_epoch":  50,
+    "optimizer":  "adamw",
+    "lr":  0.0001,
+    "momentum":  0.99,
+    "nesterov":  true,
+    "weight_decay":  1E-05,
+    "val_interval":  1,
+    "full_volume_val":  false,
+    "nnunet_patch_val":  true,
+    "val_overlap":  0.5,
+    "val_threshold":  0.5,
+    "flip_prob":  0.5,
+    "intensity_scale_range":  [
+                                  0.95,
+                                  1.05
+                              ],
+    "intensity_shift_range":  [
+                                  -0.05,
+                                  0.05
+                              ],
+    "augmentation_noise_std":  0.01,
+    "gamma_range":  [
+                        0.85,
+                        1.25
+                    ],
+    "gamma_prob":  0.3,
+    "gamma_invert_prob":  0.1,
+    "brightness_mult_range":  [
+                                  0.75,
+                                  1.25
+                              ],
+    "brightness_mult_prob":  0.15,
+    "contrast_range":  [
+                           0.75,
+                           1.25
+                       ],
+    "contrast_prob":  0.15,
+    "gaussian_blur_prob":  0.2,
+    "gaussian_blur_sigma_range":  [
+                                      0.5,
+                                      1.0
+                                  ],
+    "rotate90_prob":  0,
+    "spatial_scale_prob":  0.2,
+    "spatial_scale_range":  [
+                                0.85,
+                                1.25
+                            ],
+    "lowres_prob":  0.25,
+    "lowres_zoom_range":  [
+                              0.5,
+                              1.0
+                          ],
+    "foreground_sample_prob":  0.33,
+    "oversample_foreground_percent":  0.33,
+    "min_foreground_fraction":  0.002,
+    "foreground_sample_attempts":  32,
+    "train_samples_per_epoch":  250,
+    "deep_supervision_weights":  [
+                                     0.5,
+                                     0.25
+                                 ],
+    "nnunet_deep_supervision":  true,
+    "seg_loss_mode":  "bce_dice",
+    "focal_gamma":  2.0,
+    "focal_alpha":  0.35,
+    "tversky_alpha":  0.45,
+    "tversky_beta":  0.55,
+    "lambda_consistency":  0.5,
+    "lambda_scl":  0.1,
+    "lambda_unlabeled":  0,
+    "scheduler":  "cosine",
+    "poly_power":  0.9,
+    "warmup_epochs":  0,
+    "min_lr":  1E-06,
+    "grad_clip_norm":  12.0,
+    "amp":  true,
+    "feature_dim":  32,
+    "dropout_p":  0.1,
+    "norm_type":  "batch",
+    "norm_groups":  8,
+    "num_classes":  1,
+    "use_mobile_sam":  true,
+    "mobile_sam_checkpoint":  "mobilesam_models/mobile_sam.pt",
+    "mobile_sam_input_size":  1024,
+    "mobile_sam_trainable":  false,
+    "mobile_sam_finetune_mode":  "last_layers",
+    "mobile_sam_trainable_layers":  0,
+    "mobile_sam_lr":  1E-05,
+    "run_dir":  "runs/ablations/without_msc",
+    "model_version":  "v1",
+    "lambda_perturbation":  0.3,
+    "perturbation_noise_std":  0.1,
+    "scl_temperature":  0.07,
+    "scl_positive_mode":  "foreground_decile",
+    "rotation_prob":  0.2,
+    "rotation_degrees":  15,
+    "elastic_prob":  0.2,
+    "elastic_alpha":  8,
+    "elastic_sigma":  4,
+    "require_mobile_sam_checkpoint":  true,
+    "transformer_embed_dim":  256,
+    "transformer_heads":  8,
+    "transformer_layers":  4,
+    "transformer_token_grid_dhw":  [
+                                       4,
+                                       8,
+                                       8
+                                   ],
+    "use_prior":  true,
+    "use_pfm":  true,
+    "fusion_strategy":  "gated",
+    "use_transformer":  true,
+    "use_decoder_attention":  true,
+    "use_msc":  false,
+    "inference_overlap":  0.5,
+    "inference_threshold":  0.5
+}
