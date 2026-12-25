@@ -92,3 +92,13 @@ python scripts/summarize_cv_metrics.py --config configs/renal_sam2d3d_nnunet.jso
 
 See [MANUSCRIPT_ALIGNMENT.md](MANUSCRIPT_ALIGNMENT.md). The aligned architecture requires retraining; legacy checkpoints are not compatible.
 
+
+## Optional two-view supervised contrastive training
+
+This is a new experimental training option. Existing commands retain the original single-view loss.
+
+```bash
+python scripts/train.py --config configs/paper_sam2d3d_pfn.json --fold 0 --two-view-scl
+```
+
+The flag writes under a separate two_view_scl run directory. Each patch and its Gaussian-noise view share a foreground bin. The noisy pass is reused for perturbation consistency. Each anchor uses all other same-bin views as positives and all different-bin views as negatives. A batch containing only one bin contributes zero contrastive loss. The epoch log reports the mean unweighted loss across all batches and the count with both positives and negatives. Check this count before interpreting results. New training and evaluation are required to report performance for this mode.

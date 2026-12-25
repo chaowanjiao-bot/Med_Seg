@@ -122,6 +122,8 @@ def projection_scl_loss(
     temperature: float = 0.1,
     valid_mask: torch.Tensor | None = None,
     foreground_bin_edges: torch.Tensor | None = None,
+    second_features: torch.Tensor | None = None,
+    batch_stats: dict | None = None,
 ) -> torch.Tensor:
     pooled_feat = features.flatten(2).mean(dim=-1)
     pooled_feat = F.normalize(pooled_feat, dim=1)
@@ -139,6 +141,28 @@ def projection_scl_loss(
     else:
         # Backward-compatible binary grouping used by the original configs.
         labels = (foreground_fraction > 0.01).float().squeeze(1)
+    if second_features is not None:
+        if second_features.shape != features.shape or labels.numel() != features.shape[0]:
+            raise ValueError("Expected paired feature maps and one foreground label per sample")
+        if temperature <= 0:
+            raise ValueError("Temperature must be positive")
+        # Both views use the original mask's bin. Exclude self from the denominator.
+        with torch.autocast(device_type=features.device.type, enabled=False):
+            pooled = [view.float().flatten(2).mean(-1) for view in (features, second_features)]
+            z = F.normalize(torch.cat(pooled), dim=1)
+            bins = labels.repeat(2)
+            same = bins[:, None] == bins[None, :]
+            diagonal = torch.eye(len(bins), device=z.device, dtype=torch.bool)
+            positive = same & ~diagonal
+            valid = positive.any(1) & (~same).any(1)
+            if batch_stats is not None:
+                batch_stats["has_negatives"] = valid.any().item()
+            scores = (z @ z.T) / temperature
+            log_p = F.log_softmax(scores.masked_fill(diagonal, -torch.inf), dim=1)
+            per_anchor = -log_p.masked_fill(~positive, 0).sum(1) / positive.sum(1)
+            # A single occupied bin gives a differentiable zero, including a final singleton.
+            return (per_anchor * valid).sum() / valid.sum().clamp_min(1)
+
     if labels.numel() < 2:
         return pooled_feat.new_tensor(0.0)
 

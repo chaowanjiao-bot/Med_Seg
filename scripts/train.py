@@ -33,6 +33,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Train SAM2D-3D prior fusion network.")
     parser.add_argument("--config", type=str, required=True, help="Path to config json.")
     parser.add_argument("--fold", type=int, default=None, help="Optional cross-validation fold index.")
+    parser.add_argument("--two-view-scl", action="store_true", help="Use clean and noisy projections for SCL")
     return parser.parse_args()
 
 
@@ -362,6 +363,12 @@ def validate_required_mobile_sam(model: torch.nn.Module, config: dict) -> None:
 def main() -> None:
     args = parse_args()
     config = load_json(args.config, resolve_base=ROOT)
+    if args.two_view_scl:
+        config["two_view_scl"] = True
+        config["run_dir"] = str(Path(config["run_dir"]) / "two_view_scl")
+    two_view = bool(config.get("two_view_scl", False)) and config["lambda_scl"] > 0
+    if two_view and float(config.get("perturbation_noise_std", 0.1)) <= 0:
+        raise ValueError("Two-view SCL requires positive perturbation_noise_std")
     config = apply_fold_config(config, args.fold)
     set_seed(config["seed"])
     decile_edges = compute_foreground_decile_edges(config)
@@ -416,6 +423,8 @@ def main() -> None:
     for epoch in range(1, config["epochs"] + 1):
         model.train()
         epoch_loss = 0.0
+        scl_batches = valid_batches = 0
+        scl_total = 0.0
         unlabeled_iter = iter(unlabeled_loader) if unlabeled_loader is not None else None
         progress = tqdm(train_loader, desc=f"Epoch {epoch}/{config['epochs']}")
 
@@ -429,6 +438,11 @@ def main() -> None:
 
                 seg = supervised_segmentation_loss(outputs, label, config, valid_mask=valid_mask)
                 cons = inter_slice_consistency_loss(outputs["logits"], valid_mask=valid_mask)
+                lambda_perturbation = float(config.get("lambda_perturbation", 0.0))
+                if two_view or lambda_perturbation > 0.0:
+                    noise_std = float(config.get("perturbation_noise_std", 0.1))
+                    noisy_outputs = model(image + noise_std * torch.randn_like(image))
+                stats = {}
                 scl_edges = config.get("scl_foreground_bin_edges")
                 scl_edge_tensor = torch.tensor(scl_edges, device=device) if scl_edges is not None else None
                 scl = projection_scl_loss(
@@ -437,13 +451,16 @@ def main() -> None:
                     temperature=float(config.get("scl_temperature", 0.1)),
                     valid_mask=valid_mask,
                     foreground_bin_edges=scl_edge_tensor,
+                    second_features=noisy_outputs["proj_features"] if two_view else None,
+                    batch_stats=stats if two_view else None,
                 )
+                if two_view:
+                    scl_batches += 1
+                    valid_batches += int(stats["has_negatives"])
+                    scl_total += scl.detach().item()
                 loss = seg + config["lambda_consistency"] * cons + config["lambda_scl"] * scl
 
-                lambda_perturbation = float(config.get("lambda_perturbation", 0.0))
                 if lambda_perturbation > 0.0:
-                    noise_std = float(config.get("perturbation_noise_std", 0.1))
-                    noisy_outputs = model(image + noise_std * torch.randn_like(image))
                     perturbation = unlabeled_consistency_loss(outputs["logits"], noisy_outputs["logits"])
                     loss = loss + lambda_perturbation * perturbation
 
@@ -474,6 +491,9 @@ def main() -> None:
             epoch_loss += float(loss.item())
             progress.set_postfix(loss=f"{loss.item():.4f}")
 
+        if two_view and scl_batches:
+            print(f"Epoch {epoch}: mean_scl={scl_total/scl_batches:.6f} "
+                  f"batches_with_positives_and_negatives={valid_batches}/{scl_batches}")
         if epoch % config["val_interval"] == 0:
             if config.get("full_volume_val", False):
                 metrics = evaluate_full_volume(model, config, device)
