@@ -18,6 +18,7 @@ import numpy as np
 from scipy import ndimage
 
 from sam2d3d.utils.config import load_json
+from sam2d3d.utils.metric_summary import describe, print_metrics
 
 
 def center_crop_to_shape(array: np.ndarray, target_shape: tuple[int, int, int]) -> np.ndarray:
@@ -48,6 +49,8 @@ def parse_args() -> argparse.Namespace:
         default=None,
         help="Prediction directory. Defaults to <run_dir>/predictions_<split>.",
     )
+    parser.add_argument("--ddof", type=int, choices=[0, 1], default=1,
+                        help="SD denominator: n-1 (1, default) or n (0).")
     return parser.parse_args()
 
 
@@ -129,7 +132,7 @@ def surface_distances_mm(pred: np.ndarray, label: np.ndarray, spacing_hwd) -> tu
     if not pred.any() and not label.any():
         return 0.0, 0.0
     if not pred.any() or not label.any():
-        return float("inf"), float("inf")
+        return float("nan"), float("nan")
     structure = ndimage.generate_binary_structure(3, 1)
     pred_surface = np.logical_xor(pred, ndimage.binary_erosion(pred, structure=structure, border_value=0))
     label_surface = np.logical_xor(label, ndimage.binary_erosion(label, structure=structure, border_value=0))
@@ -237,14 +240,9 @@ def main() -> None:
         row = {"case_id": case_id, **compute_binary_metrics(pred, label), "hd95_mm": hd95, "asd_mm": asd}
         metrics_rows.append(row)
 
+    if not metrics_rows:
+        raise ValueError("No cases in evaluation split")
     metric_names = [key for key in metrics_rows[0].keys() if key != "case_id"]
-    mean_metrics = {
-        metric: float(np.mean([row[metric] for row in metrics_rows])) for metric in metric_names
-    }
-    std_metrics = {
-        metric: float(np.std([row[metric] for row in metrics_rows])) for metric in metric_names
-    }
-
     metrics_name = "metrics"
     if args.largest_cc or abs(args.threshold - 0.5) > 1e-8:
         threshold_tag = str(args.threshold).replace(".", "p")
@@ -265,15 +263,14 @@ def main() -> None:
         "num_cases": len(metrics_rows),
         "threshold": args.threshold,
         "largest_cc": args.largest_cc,
-        "mean": mean_metrics,
-        "std": std_metrics,
+        "unit": "case",
+        **describe(metrics_rows, metric_names, args.ddof),
     }
     with open(metrics_dir / "summary.json", "w", encoding="utf-8") as f:
-        json.dump(summary, f, indent=2, ensure_ascii=False)
+        json.dump(summary, f, indent=2, ensure_ascii=False, allow_nan=False)
 
     print(f"Evaluated {len(metrics_rows)} cases from {pred_dir}")
-    for metric in ("dice", "iou", "hd95_mm", "asd_mm", "precision", "recall", "specificity", "volume_error"):
-        print(f"{metric}: mean={mean_metrics[metric]:.4f} std={std_metrics[metric]:.4f}")
+    print_metrics(summary)
 
 
 if __name__ == "__main__":

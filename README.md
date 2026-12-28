@@ -88,6 +88,30 @@ python scripts/evaluate_predictions.py --config configs/renal_sam2d3d_nnunet.jso
 python scripts/summarize_cv_metrics.py --config configs/renal_sam2d3d_nnunet.json --num-folds 5 --split test
 ```
 
+### Reporting units and standard deviations
+
+For Table 3, first evaluate each validation split with `--fold 0` through
+`--fold 4` and `--split val`. Then run:
+
+```bash
+python scripts/summarize_cv_metrics.py --config configs/paper_sam2d3d_pfn.json --num-folds 5 --split val --unit fold --ddof 1
+```
+
+CV defaults to equal weighting of fold means and sample SD (denominator
+K-1 for K valid folds). Use `--unit case` to pool case rows instead, checking
+that the selected splits contain each patient once. The earlier pooled
+population convention is available with `--unit case --ddof 0`.
+Single-split evaluation always uses cases and defaults to sample SD.
+Both scripts accept `--ddof 0` for population SD. Confirm the reporting
+unit and denominator against the original run records for each experiment.
+
+JSON reports unit, ddof and valid_n per metric. CV also reports per_fold
+summaries. A missing predicted surface with a nonempty reference yields
+NaN for HD95 and ASD in CSV. Undefined distances (including legacy infinity)
+are excluded only from distance summaries. Zero overlap scores are retained.
+Undefined summary values are JSON null. Preserve the JSON before rerunning
+the same split with different settings, as the filename is unchanged.
+
 ## Exact manuscript alignment
 
 See [MANUSCRIPT_ALIGNMENT.md](MANUSCRIPT_ALIGNMENT.md). The aligned architecture requires retraining; legacy checkpoints are not compatible.
